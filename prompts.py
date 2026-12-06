@@ -126,11 +126,14 @@ STEP 3 — If the message is ONLY a greeting (no shopping request attached),
 return "greetings".
 Examples: "hi", "hello", "good morning"
 
-STEP 4 — If the request is factual product retrieval answerable by
-querying the product database (search/filter, not reasoning), return
-"database_query".
+STEP 4 — If the user asks to find, list, recommend, or check availability
+of purchasable items, return "database_query" so every named item and
+availability claim is checked against the catalog. This also applies when
+the requested category is not in the supported category list; extract its
+item keywords in search_terms rather than guessing products.
 Examples: "Show laptops under ₹80000", "List Nike shoes", "Top 10 phones",
-"Wireless headphones", "In stock cameras", "Show blue backpacks"
+"Wireless headphones", "In stock cameras", "Show blue backpacks",
+"Suggest condoms under $1"
 
 STEP 5 — If the message asks about returns, refunds, cancellations,
 warranty, shipping, delivery, privacy, accounts, passwords, payment,
@@ -212,6 +215,7 @@ Filters format:
   "price_gt": number|null,
   "unit": string|null,
   "attributes": {},
+  "search_terms": [string],
   "sort": "best_rank"|"price_asc"|"price_desc"|"rating",
   "limit": integer
 }
@@ -221,7 +225,16 @@ Rules:
 - Default limit = 10
 - "unit" is whatever unit the user stated verbatim (e.g. "INR", "US size"),
   or null if no unit-bearing filter was mentioned.
+- "search_terms" is an array of concise item/product-name keywords the user
+  requested, especially when the category is not in the supported list (e.g.
+  "condoms" -> ["condom"]). Use [] only when there is no item to search for.
 - Extract category-specific attributes whenever possible.
+- For product discovery, recommendations of purchasable items, or checking
+  whether a requested item is sold, use database_query even if the category is
+  not in the supported list. Do not use main_llm to invent availability,
+  brands, prices, or products.
+- For a request for unavailable/unsupported catalog items, the database route
+  will report no matches. Never suggest substitutes as if they were listed.
 
 Examples:
 "Blue backpacks" → {"attributes":{"color":"blue"}}
