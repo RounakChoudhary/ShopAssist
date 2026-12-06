@@ -71,7 +71,7 @@ frontend/
 
 ### Run the frontend
 
-Requires Node.js and npm. From the repository root:
+Requires Node.js and npm. Generated dependencies and build output (`frontend/node_modules/`, `frontend/dist/`) are excluded from Git. From the repository root:
 
 ```bash
 cd frontend
