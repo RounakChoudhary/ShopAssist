@@ -7,12 +7,14 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "test": "node --experimental-strip-types --test src/lib/chat-api.test.mjs",
+    "test": "node --experimental-strip-types --test src/lib/chat-api.test.mjs src/lib/markdown.test.mjs",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
