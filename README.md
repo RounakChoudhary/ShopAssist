@@ -2,13 +2,13 @@
 
 ShopAssist is an AI-powered assistant designed for e-commerce platforms to help users discover products, compare specifications, and navigate shopping decisions.
 
-This repository contains the **core backend service** and a new **React + TypeScript frontend foundation** for a polished shopping conversation experience. The frontend is not connected to the backend yet; API integration is the next implementation step.
+This repository contains the ShopAssist **FastAPI backend** and a **React + TypeScript frontend** for a shopping conversation experience. Chat requests use the existing `POST /chat` API; the development proxy also exposes the `GET /` health endpoint. The backend remains the source of truth.
 
 ---
 
 ##  The Architecture (Current Phase)
 
-To save on API token usage and keep response times fast, incoming messages don't just blindly hit a heavy language model. Instead, the backend uses a **4-Way Intent Router** powered by a fast, deterministic model (`llama-3.1-8b-instant`):
+To save on API token usage and keep response times fast, incoming messages don't just blindly hit a heavy language model. Instead, the backend classifies requests with `llama-3.1-8b-instant` and routes greetings, catalog queries, policy questions, shopping reasoning, and irrelevant requests to their respective handlers:
 
 ```text
                [ User Input ]
@@ -18,29 +18,29 @@ To save on API token usage and keep response times fast, incoming messages don't
           │  Intent Classifier  │
           └─────────────────────┘
                      │
-     ┌───────────────┼───────────────┬───────────────┐
-     ▼               ▼               ▼               ▼
-[ greetings ] [ database_query ] [ main_llm ]  [ irrelevant ]
-     │               │               │               │
- (Hardcoded      (Direct DB      (Deep LLM       (Polite
-  response)      lookup ready)   Reasoning)      Refusal)
+     ┌──────────────┬──────────────┬──────────────┬─────────────┐
+     ▼              ▼              ▼              ▼             ▼
+[greetings] [database_query] [policy_query] [main_llm] [irrelevant]
+     │             │              │             │             │
+  (Static)    (PostgreSQL)   (Chroma + LLM) (Reasoning)   (Refusal)
 ```
 
-1. **Greetings:** Basic hellos are caught here and served random pre-defined responses without using any LLM completion text.
-2. **Database Query:** Identifies pure catalog lookups (e.g., filtering by price or category) so we can later bypass the LLM and query the store database directly.
-3. **Main LLM:** Routes complex requests (comparisons, product recommendations, shopping advice) to the primary reasoning model.
-4. **Irrelevant:** Catches out-of-domain queries (like general coding requests or homework help) and politely asks the user to stay on the topic of shopping.
+1. **Greetings:** Basic hellos receive predefined responses.
+2. **Database Query:** Catalog lookups are routed to PostgreSQL and returned as plain text; results are not a structured product API.
+3. **Policy Query:** Policy requests use Chroma retrieval and a grounded LLM response; source labels may be included.
+4. **Main LLM:** Complex shopping requests (comparisons, recommendations, advice) go to the reasoning model.
+5. **Irrelevant:** Out-of-domain requests receive a polite shopping-scope refusal.
 
 ---
 
 ##  Project Roadmap
 
 - [x] **Phase 1 & 2:** Initial FastAPI setup, Groq API integration, and basic e-commerce system persona.
-- [x] **Phase 3:** 4-Way Intent Routing Gateway with strict JSON validation.
-- [ ] **Phase 4 (Next):** Database integration to fulfill `database_query` routes natively.
-- [ ] **Phase 5:** Adding conversation memory tracking, caching, and rate-limiting.
-- [x] **Phase 6 (foundation):** Initial React + TypeScript + Vite interface and responsive conversational UI.
-- [ ] **Phase 7 (next):** Connect the frontend to the FastAPI `/chat` endpoint and support session continuity.
+- [x] **Phase 3:** Intent routing with strict JSON output validation (including the separate policy-query route).
+- [x] **Phase 4 (current basic implementation):** PostgreSQL product queries for `database_query` routes.
+- [ ] **Phase 5 (remaining):** Caching and rate-limiting. Redis-backed session history is implemented.
+- [x] **Phase 6:** React + TypeScript + Vite interface and responsive conversational UI.
+- [x] **Phase 7:** Frontend `/chat` integration, request/error handling, policy sources, and session continuity.
 
 ---
 
@@ -51,9 +51,13 @@ To save on API token usage and keep response times fast, incoming messages don't
 - **Backend validation:** Pydantic v2
 - **Frontend:** React, TypeScript, Vite, and native CSS
 
-## Frontend foundation
+## Frontend application and API integration
 
-The `frontend/` directory contains the responsive ShopAssist welcome screen and conversation workspace. It currently provides local interface interactions only: messages are not sent to the backend and no assistant replies or product data are fabricated. Connecting it to FastAPI is planned for the next phase.
+The `frontend/` directory contains the responsive ShopAssist welcome screen and conversation workspace. It sends messages to the existing FastAPI `POST /chat` endpoint using native `fetch`; successful response text is displayed as text and optional `sources` are shown only when supplied. Plain-text catalog results are not parsed into product cards.
+
+During Vite development, `/chat` and JSON requests to `/` are proxied to `http://127.0.0.1:8000`. The `/` proxy bypasses requests that accept `text/html` so Vite can serve the frontend at its root while JSON health checks reach FastAPI. The browser uses only relative paths; no backend credentials are exposed. Production deployments must route the frontend and backend through a same-origin reverse proxy, or configure restricted CORS on the backend; production routing is not selected here.
+
+The backend-issued `session_id` is stored in `sessionStorage` for this browser tab and sent with later messages. New conversation clears it. It is a conversation identifier, **not authentication**. Backend session history expires after 30 minutes of inactivity; the frontend does not persist the conversation transcript.
 
 ```text
 frontend/
@@ -66,7 +70,9 @@ frontend/
     ├── App.tsx
     ├── main.tsx
     ├── styles.css
-    └── vite-env.d.ts
+    ├── vite-env.d.ts
+    └── lib/
+        └── chat-api.ts
 ```
 
 ### Run the frontend
@@ -86,7 +92,7 @@ cd frontend
 npm run build
 ```
 
-The Vite development server is configured to listen on `0.0.0.0`. API proxying, backend connection, and production API routing are not configured in this foundation phase.
+The Vite development server listens on `0.0.0.0` and proxies to FastAPI on port `8000`. Start the backend in a separate terminal after configuring its required environment and services (below); then run the frontend as shown above. API integration is implemented, but live end-to-end verification requires those backend dependencies and credentials.
 
 ---
 
@@ -98,7 +104,8 @@ Make sure you have:
 
 - Python 3.10+ installed
 - Git available on your machine
-- A local Redis instance running on `localhost:6379` (the backend uses Redis via the configured client)
+- A local PostgreSQL database configured with the product table for product lookups
+- A local Redis instance on `localhost:6379` for conversation history (history access is best-effort if Redis is unavailable)
 
 ### 2. Clone and Create a Virtual Environment
 
@@ -123,19 +130,18 @@ pip install -r requirements.txt
 
 ### 4. Configure Environment Variables
 
-Create a `.env` file in the project root with your API key:
+Create a `.env` file in the project root. The backend requires `OPENAI_API_KEY` (used with the Groq-compatible API endpoint) and PostgreSQL credentials when the database module initializes:
 
 ```env
 OPENAI_API_KEY=your_groq_api_key_here
+PG_USER=your_postgres_user
+PG_PASSWORD=your_postgres_password
+PG_DB=your_database_name
+PG_HOST=localhost
+PG_PORT=5432
 ```
 
-Optional variables you can override:
-
-```env
-POLICY_FOLDER=data
-CHROMA_DB_PATH=chroma_db
-CHROMA_COLLECTION_NAME=shop_policies
-```
+The actual defaults in `config.py` are `POLICY_FOLDER=data/policies`, `CHROMA_DB_PATH=chroma_data`, and `CHROMA_COLLECTION_NAME=shopassist_policies`. The tracked policy Markdown files are under `data/`, so set `POLICY_FOLDER=data` when ingesting those files. If overriding these values, use the exact config names above.
 
 ### 5. Build the Local Policy Index
 
