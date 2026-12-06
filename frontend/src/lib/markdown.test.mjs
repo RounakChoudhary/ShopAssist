@@ -2,18 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { AssistantMarkdown } from './assistant-markdown.ts'
 
 function renderReply(markdown) {
-  return renderToStaticMarkup(React.createElement(ReactMarkdown, {
-    remarkPlugins: [remarkGfm],
-    components: {
-      table: ({ children }) => React.createElement('div', { className: 'markdown-table-wrap' }, React.createElement('table', null, children)),
-      img: () => null,
-    },
-    children: markdown,
-  }))
+  return renderToStaticMarkup(React.createElement(AssistantMarkdown, { content: markdown }))
 }
 
 test('renders model markdown headings, emphasis, and GFM tables as semantic markup', () => {
@@ -49,6 +41,13 @@ test('formats a complete recommendation-style reply with headings, emphasis, and
   assert.match(html, /<table>/)
   assert.match(html, /<th>What I’m looking for<\/th>/)
   assert.doesNotMatch(html, /\| ---/)
+})
+
+test('renders Markdown wrapped in an outer markdown code fence instead of showing fence syntax', () => {
+  const html = renderReply('```markdown\n### A heading\n\n**Bold**\n```')
+  assert.match(html, /<h3>A heading<\/h3>/)
+  assert.match(html, /<strong>Bold<\/strong>/)
+  assert.doesNotMatch(html, /```/)
 })
 
 test('does not render remote Markdown images or interpret raw HTML', () => {
