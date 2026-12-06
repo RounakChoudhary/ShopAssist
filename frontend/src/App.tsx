@@ -1,8 +1,7 @@
 import { memo, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import type { FormEvent, KeyboardEvent, RefObject } from 'react'
 import { ChatApiError, sendChatMessage } from './lib/chat-api'
+import { AssistantMarkdown } from './lib/assistant-markdown'
 
 type Message = { id: number; role: 'user' | 'assistant'; content: string; sources?: string[] }
 
@@ -26,14 +25,7 @@ function ArrowIcon() {
   return <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10 5l5 5-5 5" /></svg>
 }
 
-const markdownPlugins = [remarkGfm]
-const markdownComponents = {
-  table: ({ children }: { children?: ReactNode }) => <div className="markdown-table-wrap"><table>{children}</table></div>,
-  img: () => null,
-}
-const AssistantResponse = memo(({ content }: { content: string }) => (
-  <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents}>{content}</ReactMarkdown>
-))
+const AssistantResponse = memo(AssistantMarkdown)
 
 function App() {
   const [messages, setMessages] = useState<Message[]>([])
