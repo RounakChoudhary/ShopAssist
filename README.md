@@ -1,63 +1,69 @@
-# ShopAssist 
+# ShopAssist
 
-ShopAssist is an AI-powered assistant designed for e-commerce platforms to help users discover products, compare specifications, and navigate shopping decisions.
+ShopAssist is an AI-assisted shopping conversation app. The React frontend sends customer messages to the existing FastAPI service, which routes each request to catalog lookup, shopping reasoning, a greeting/refusal response, or policy retrieval. ShopAssist returns conversational text; it does not currently expose structured product cards or checkout actions.
 
-This repository contains the ShopAssist **FastAPI backend** and a **React + TypeScript frontend** for a shopping conversation experience. Chat requests use the existing `POST /chat` API; the development proxy also exposes the `GET /` health endpoint. The backend remains the source of truth.
+> **Status:** Frontend/API integration is implemented. The frontend production build and API-layer tests pass. End-to-end behavior against the real LLM, PostgreSQL, Redis, and Chroma services has not been verified in this checkout; see [Testing](#19-testing) and [Known limitations](#20-known-limitations).
 
----
+## 1. Product overview
 
-##  The Architecture (Current Phase)
+ShopAssist helps customers explore shopping options, compare choices, ask store-policy questions, and search the current catalog through a conversational interface. The interface is designed around text responses and optional policy-source labels returned by the backend.
 
-To save on API token usage and keep response times fast, incoming messages don't just blindly hit a heavy language model. Instead, the backend classifies requests with `llama-3.1-8b-instant` and routes greetings, catalog queries, policy questions, shopping reasoning, and irrelevant requests to their respective handlers:
+## 2. Product features
 
-```text
-               [ User Input ]
-                     │
-                     ▼
-          ┌─────────────────────┐
-          │  Intent Classifier  │
-          └─────────────────────┘
-                     │
-     ┌──────────────┬──────────────┬──────────────┬─────────────┐
-     ▼              ▼              ▼              ▼             ▼
-[greetings] [database_query] [policy_query] [main_llm] [irrelevant]
-     │             │              │             │             │
-  (Static)    (PostgreSQL)   (Chroma + LLM) (Reasoning)   (Refusal)
+- Responsive welcome screen, conversation view, and suggested prompts.
+- Plain-text assistant responses; policy source labels appear only when the API provides them.
+- Product catalog lookup routed through PostgreSQL. Catalog output is formatted text, not structured products.
+- Request loading, timeout, network, server, malformed-response, and empty-response handling, with retry that preserves the failed message.
+- Tab-scoped session continuity through the backend-issued `session_id`.
+- A New conversation action that discards the local conversation and session ID.
+- No fabricated replies, product data, ratings, images, or purchase actions.
+
+## 3. Screenshots
+
+No application screenshots are checked into this repository. A browser/screenshot tool was not available during this implementation, so screenshots are not included rather than presenting unverified captures.
+
+## 4. Technology stack
+
+| Area | Technology |
+|---|---|
+| Frontend | React, TypeScript, Vite, native CSS and `fetch` |
+| Backend | FastAPI, Python, Pydantic v2, Uvicorn |
+| LLM client/model | OpenAI-compatible async client targeting Groq; `llama-3.1-8b-instant` |
+| Catalog | PostgreSQL, `psycopg2`, parameterized SQL |
+| Conversation history | Redis async client |
+| Policy retrieval | Sentence Transformers (`BAAI/bge-small-en-v1.5`) and Chroma |
+
+The frontend uses no component library or state-management package. Its only UI/runtime packages are React and React DOM; Vite, TypeScript, and React type definitions are development dependencies.
+
+## 5. System architecture
+
+```mermaid
+flowchart TD
+  U[Customer] --> FE[React + TypeScript frontend]
+  FE -->|POST /chat: message, optional session_id| API[FastAPI]
+  FE -.->|Vite dev proxy: relative /chat and JSON /| API
+  API -->|read and append turns, best effort| REDIS[(Redis session history)]
+  API --> IC[Intent classifier<br/>llama-3.1-8b-instant via Groq]
+  IC --> ROUTER[Routing layer]
+  ROUTER -->|greetings| GREET[Predefined greeting]
+  ROUTER -->|irrelevant| REFUSE[Shopping-scope refusal]
+  ROUTER -->|database_query| DBQ[Parameterized catalog query]
+  DBQ --> PG[(PostgreSQL products)]
+  ROUTER -->|main_llm| LLM[Shopping reasoning via Groq]
+  ROUTER -->|policy_query| EMBED[Sentence Transformer embedding]
+  EMBED --> CHROMA[(Chroma policy collection)]
+  CHROMA --> POLICY[Grounded policy answer via Groq]
+  GREET --> RESP[Text response + session_id]
+  REFUSE --> RESP
+  DBQ --> RESP
+  LLM --> RESP
+  POLICY --> RESP
+  RESP --> FE
 ```
 
-1. **Greetings:** Basic hellos receive predefined responses.
-2. **Database Query:** Catalog lookups are routed to PostgreSQL and returned as plain text; results are not a structured product API.
-3. **Policy Query:** Policy requests use Chroma retrieval and a grounded LLM response; source labels may be included.
-4. **Main LLM:** Complex shopping requests (comparisons, recommendations, advice) go to the reasoning model.
-5. **Irrelevant:** Out-of-domain requests receive a polite shopping-scope refusal.
+The FastAPI `GET /` route is a liveness response only; it does not verify that the database, LLM, Redis, or policy index is ready. The local Vite proxy sends `/chat` and JSON requests to `/` to `http://127.0.0.1:8000`. It bypasses HTML document requests at `/` so Vite can serve the frontend at the root URL.
 
----
-
-##  Project Roadmap
-
-- [x] **Phase 1 & 2:** Initial FastAPI setup, Groq API integration, and basic e-commerce system persona.
-- [x] **Phase 3:** Intent routing with strict JSON output validation (including the separate policy-query route).
-- [x] **Phase 4 (current basic implementation):** PostgreSQL product queries for `database_query` routes.
-- [ ] **Phase 5 (remaining):** Caching and rate-limiting. Redis-backed session history is implemented.
-- [x] **Phase 6:** React + TypeScript + Vite interface and responsive conversational UI.
-- [x] **Phase 7:** Frontend `/chat` integration, request/error handling, policy sources, and session continuity.
-
----
-
-## Tech Stack
-
-- **Backend framework:** FastAPI (Python)
-- **LLM engine:** Groq-compatible OpenAI Async Client (`llama-3.1-8b-instant`)
-- **Backend validation:** Pydantic v2
-- **Frontend:** React, TypeScript, Vite, and native CSS
-
-## Frontend application and API integration
-
-The `frontend/` directory contains the responsive ShopAssist welcome screen and conversation workspace. It sends messages to the existing FastAPI `POST /chat` endpoint using native `fetch`; successful response text is displayed as text and optional `sources` are shown only when supplied. Plain-text catalog results are not parsed into product cards.
-
-During Vite development, `/chat` and JSON requests to `/` are proxied to `http://127.0.0.1:8000`. The `/` proxy bypasses requests that accept `text/html` so Vite can serve the frontend at its root while JSON health checks reach FastAPI. The browser uses only relative paths; no backend credentials are exposed. Production deployments must route the frontend and backend through a same-origin reverse proxy, or configure restricted CORS on the backend; production routing is not selected here.
-
-The backend-issued `session_id` is stored in `sessionStorage` for this browser tab and sent with later messages. New conversation clears it. It is a conversation identifier, **not authentication**. Backend session history expires after 30 minutes of inactivity; the frontend does not persist the conversation transcript.
+## 6. Frontend architecture
 
 ```text
 frontend/
@@ -72,68 +78,117 @@ frontend/
     ├── styles.css
     ├── vite-env.d.ts
     └── lib/
-        └── chat-api.ts
+        ├── chat-api.ts
+        └── chat-api.test.mjs
 ```
 
-### Run the frontend
+`App.tsx` owns conversation UI state and the request lifecycle. `lib/chat-api.ts` centralizes relative API paths, payload validation, status/error mapping, timeout, cancellation, and the health response check. The API response is rendered as text using React; arbitrary text is not interpreted as HTML or product data.
 
-Requires Node.js and npm. Generated dependencies and build output (`frontend/node_modules/`, `frontend/dist/`) are excluded from Git. From the repository root:
+The session ID is stored in `sessionStorage`, so it is scoped to a browser tab. The transcript is not persisted by the frontend. Starting a new conversation clears both local messages and the stored ID. A session ID is not an authentication credential.
 
-```bash
+## 7. Backend architecture
+
+- `main.py` exposes `GET /` and `POST /chat` and coordinates the request lifecycle.
+- `classifier.py` classifies user intent with a Groq-compatible chat completion. A classifier failure falls back to low-confidence `main_llm` routing.
+- `router.py` executes the route and formats the response.
+- `query_builder.py` builds parameterized catalog SQL; `db.py` provides PostgreSQL connections.
+- `session_store.py` reads and writes Redis history on a best-effort basis.
+- `rag/` contains policy chunking, embedding, Chroma storage, retrieval, and grounded response code.
+
+The backend is unchanged by the frontend integration.
+
+## 8. Four-way intent routing (and the implemented policy route)
+
+The project README originally described four intent classes: `greetings`, `database_query`, `main_llm`, and `irrelevant`. Current source code additionally recognizes `policy_query`, so the implementation has five route labels:
+
+1. **Greetings:** predefined response; no completion text is generated for the reply.
+2. **Database query:** catalog query routed to PostgreSQL and formatted as plain text.
+3. **Main LLM:** shopping advice, comparisons, or other reasoning handled by the model.
+4. **Irrelevant:** polite refusal for requests outside the shopping scope.
+5. **Policy query:** Chroma retrieval followed by an answer grounded in retrieved policy content; the API may return `sources`.
+
+Low-confidence classifications (except `main_llm`) are routed to the main reasoning path. This is backend behavior; the UI does not expose intent labels.
+
+## 9. PostgreSQL integration
+
+The database route queries the `products` table using parameterized values. Sort columns are selected from a fixed allowlist, and query limits are bounded in `query_builder.py`. The reply is serialized into text lines; the frontend deliberately does not turn those lines into product cards.
+
+The repository does not provide a PostgreSQL service/schema migration in `docker-compose.yaml`. A compatible database and the expected `products` table must exist. `ingest_data.py` inserts rows from `data/ecommerce_dataset.csv`; it assumes the table has already been created and does not create its schema.
+
+## 10. Redis session management
+
+The backend stores user/assistant turns under a session-specific key in Redis. History expires after 30 minutes of inactivity and is trimmed to ten exchanges. Redis read/write failures are caught and degrade history behavior rather than failing the chat request. The Redis URL is currently hard-coded to `redis://localhost:6379`; there is no Redis URL environment variable in the current code.
+
+The browser sends the returned session ID on subsequent requests in the same tab. It is a continuity token only: there are no accounts or authentication. Clearing a conversation in the UI clears the browser’s stored ID; it does not delete an already-stored Redis key immediately.
+
+## 11. Chroma policy retrieval
+
+Policy questions are embedded with `BAAI/bge-small-en-v1.5`, retrieve up to three chunks from Chroma, then call the LLM with policy context. The response includes source labels when chunks were found. The model is instructed to answer from the retrieved context and state when policy content is insufficient.
+
+`config.py` defaults are `POLICY_FOLDER=data/policies`, `CHROMA_DB_PATH=chroma_data`, and `CHROMA_COLLECTION_NAME=shopassist_policies`. The tracked policy Markdown files are in `data/`, so use `POLICY_FOLDER=data` when ingesting this repository’s policy files. Ingestion and runtime must use the same Chroma path and collection name.
+
+## 12. API documentation
+
+The FastAPI application provides interactive OpenAPI documentation at `http://127.0.0.1:8000/docs` when the backend is running.
+
+### `GET /`
+
+Returns a basic liveness response such as:
+
+```json
+{"status":"online","message":"ShopAssist Backend is running"}
+```
+
+### `POST /chat`
+
+Request body:
+
+```json
+{"message":"Show me a laptop for travel","session_id":null}
+```
+
+`message` is required. `session_id` may be omitted or null for a new session. Successful response shape:
+
+```json
+{"response":"Plain-text answer","session_id":"server-issued-id","sources":["optional policy source label"]}
+```
+
+`sources` is optional and currently associated with policy replies. Product query results are in `response` as text. The frontend requires a non-empty string `response` and a non-empty string `session_id`; malformed or missing values are treated as failed requests. The API does not define a custom error schema for the frontend. FastAPI validation errors use the framework defaults; chat processing can return HTTP 500 or 502 depending on the failing backend route.
+
+There is no CORS middleware in the backend. Local development uses Vite proxying instead of permissive CORS. Production must use a same-origin reverse proxy or deliberately configure restricted CORS for the deployed frontend origin.
+
+## 13. Frontend installation
+
+Requires Node.js `^20.19.0` or `>=22.12.0` and npm. From the repository root:
+
+```sh
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Create a production build with:
+The dev server listens on `0.0.0.0:5173` and proxies API traffic to `127.0.0.1:8000`. Keep this running in its own terminal. Create a production build with `npm run build`; serve the generated `frontend/dist/` using a production web server configured with the API routing described above.
 
-```bash
-cd frontend
-npm run build
+## 14. Backend installation
+
+Requires Python 3.10+, PostgreSQL, a Groq API key, and Redis for session history (Redis is best-effort). The policy index and embedding model are additionally needed for policy-question handling.
+
+From the repository root, create a virtual environment and install the listed requirements:
+
+```sh
+python -m venv .venv
+# activate the environment using the OS-specific instructions below
+python -m pip install -r requirements.txt
 ```
 
-The Vite development server listens on `0.0.0.0` and proxies to FastAPI on port `8000`. Start the backend in a separate terminal after configuring its required environment and services (below); then run the frontend as shown above. API integration is implemented, but live end-to-end verification requires those backend dependencies and credentials.
+Start the Redis container with `docker compose up -d redis`. PostgreSQL must be provisioned separately; the supplied compose file does not start PostgreSQL or create its schema.
 
----
+## 15. Environment configuration
 
-##  Local Setup Guide
-
-### 1. Prerequisites
-
-Make sure you have:
-
-- Python 3.10+ installed
-- Git available on your machine
-- A local PostgreSQL database configured with the product table for product lookups
-- A local Redis instance on `localhost:6379` for conversation history (history access is best-effort if Redis is unavailable)
-
-### 2. Clone and Create a Virtual Environment
-
-```bash
-git clone https://github.com/RounakChoudhary/ShopAssist.git
-cd ShopAssist
-
-python -m venv venv
-
-# On Windows
-venv\Scripts\activate
-
-# On macOS/Linux
-source venv/bin/activate
-```
-
-### 3. Install Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Configure Environment Variables
-
-Create a `.env` file in the project root. The backend requires `OPENAI_API_KEY` (used with the Groq-compatible API endpoint) and PostgreSQL credentials when the database module initializes:
+Create a root `.env` file. The names below are the variables read by the current source; do not put these secrets in frontend configuration:
 
 ```env
-OPENAI_API_KEY=your_groq_api_key_here
+OPENAI_API_KEY=your_groq_api_key
 PG_USER=your_postgres_user
 PG_PASSWORD=your_postgres_password
 PG_DB=your_database_name
@@ -141,38 +196,122 @@ PG_HOST=localhost
 PG_PORT=5432
 ```
 
-The actual defaults in `config.py` are `POLICY_FOLDER=data/policies`, `CHROMA_DB_PATH=chroma_data`, and `CHROMA_COLLECTION_NAME=shopassist_policies`. The tracked policy Markdown files are under `data/`, so set `POLICY_FOLDER=data` when ingesting those files. If overriding these values, use the exact config names above.
+`OPENAI_API_KEY` is the environment variable name expected by `config.py`, which uses it with the Groq-compatible endpoint. `PG_USER`, `PG_PASSWORD`, and `PG_DB` are required by `db.py`; `PG_HOST` defaults to `localhost` and `PG_PORT` defaults to `5432`.
 
-### 5. Build the Local Policy Index
+Optional policy settings (actual defaults are shown):
 
-Before using the chat flow, ingest the policy documents into the local Chroma vector store:
-
-```bash
-python -m scripts.ingest_policies
+```env
+POLICY_FOLDER=data/policies
+CHROMA_DB_PATH=chroma_data
+CHROMA_COLLECTION_NAME=shopassist_policies
 ```
 
-This step reads the Markdown policy files from the `data/` folder and creates or refreshes the local vector database under `chroma_db/`.
+For the checked-in policy files, set `POLICY_FOLDER=data`. Redis host/port are not configurable through environment variables in the current implementation. There is no frontend API secret or frontend `.env` setting.
 
-### 6. Run the Backend
+## 16. Windows PowerShell setup
 
-Start the FastAPI application:
+From the repository root:
 
-```bash
-uvicorn main:app --reload
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-Open your browser to:
+Create `.env` manually with the variables in [Environment configuration](#15-environment-configuration). Start Redis in Docker Desktop with `docker compose up -d redis`. In one PowerShell window run `uvicorn main:app --reload --host 0.0.0.0 --port 8000`; in another run `cd frontend`, `npm ci`, and `npm run dev`. Never commit `.env`.
 
-```text
-http://127.0.0.1:8000/docs
+## 17. macOS/Linux setup
+
+From the repository root:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-You can test the API through the Swagger UI, including the `GET /` health check and the `POST /chat` endpoint.
+Create `.env` manually with the values in [Environment configuration](#15-environment-configuration), provision PostgreSQL and the `products` table, and start Redis with `docker compose up -d redis`. In one terminal run `uvicorn main:app --reload --host 0.0.0.0 --port 8000`; in another run:
 
-### 7. Optional Verification
-
-You can also run a sample retrieval check against the ingested policy index:
-
-```bash
-python -m scripts.query_policies
+```sh
+cd frontend
+npm ci
+npm run dev
 ```
+
+## 18. Running the complete application
+
+1. Provision PostgreSQL and its expected `products` table; configure the root `.env`.
+2. Start Redis (`docker compose up -d redis`) if session history is desired.
+3. If policy responses are needed, ingest the policy Markdown files into the configured Chroma collection: set `POLICY_FOLDER=data` for the checked-in documents and run `python -m scripts.ingest_policies` from the repository root. The sentence-transformer model may need to be downloaded on first use.
+4. Start the API from the repository root: `uvicorn main:app --reload --host 0.0.0.0 --port 8000`.
+5. Start the Vite frontend in a second terminal using the commands in [Frontend installation](#13-frontend-installation).
+6. Open the Vite URL shown in the terminal (normally `http://localhost:5173`). API calls use the development proxy; the backend’s Swagger UI is at `http://127.0.0.1:8000/docs`.
+
+The backend imports configuration and database modules at startup, so missing required API-key or PostgreSQL variables can prevent it from starting. The README does not claim a fully self-contained local database setup because schema provisioning is not included.
+
+## 19. Testing
+
+### Frontend
+
+```sh
+cd frontend
+npm test
+npm run typecheck
+npm run build
+```
+
+The API service tests use Node’s built-in test runner and mock `fetch`; they check request/session payloads, optional sources, HTTP failures, malformed responses, network errors, timeout handling, and health-response validation. They do not simulate successful real-backend behavior. There is no configured ESLint/lint script; no linter dependency has been added.
+
+### Backend
+
+From the repository root with backend dependencies installed:
+
+```sh
+python -m pytest
+```
+
+Existing unit tests focus on RAG chunking, embeddings, ingestion, retrieval, and vector storage. Chat-route integration requires actual environment configuration and services and is not covered by the existing tests.
+
+### Verification status for this checkout
+
+- Frontend typecheck, production build, and API unit tests: **run and passing**.
+- Vite HTML-root routing and JSON health-proxy path: **smoke-checked**; the health request returned the expected unavailable-proxy failure because no backend was running.
+- Live tests for greetings, recommendations, database lookup, policy retrieval, irrelevant requests, Redis outage behavior, multi-turn session behavior, retry in a browser, and mobile keyboard interaction: **not run**. Backend packages and `.env` credentials are absent; FastAPI, Redis, and PostgreSQL are not running.
+- Visual inspection at the six requested viewport sizes and browser/screen-reader testing: **not available in this environment**. Responsive CSS breakpoints exist, but this is not a substitute for browser QA.
+
+## 20. Known limitations
+
+- The current backend was unavailable for end-to-end tests; model, database, Redis, and Chroma service behavior is not re-certified by this frontend work.
+- The UI does not persist the message transcript. After a page reload, the tab may retain its `session_id` but no local transcript is restored.
+- A new conversation clears the client session ID but does not explicitly delete the old Redis key; it expires naturally.
+- Catalog output is unstructured text: no product images, typed attributes, client-side filters, cart, or purchase flow.
+- Redis uses a hard-coded localhost URL. Production Redis configuration would require a backend change.
+- No authentication, user identity, or authorization exists.
+- No backend CORS policy or production reverse-proxy configuration is present.
+- README describes default policy settings from `config.py`; the checked-in Markdown location differs from the default `POLICY_FOLDER`, so set it to `data` when ingesting this checkout’s policy files.
+- `GET /` is liveness only and does not prove dependencies are healthy.
+- No ESLint configuration, screenshots, or browser automation are included.
+
+## 21. Implementation status
+
+| Capability | Status |
+|---|---|
+| FastAPI health and chat endpoints | Implemented in backend; not live-tested in this environment |
+| Intent routing and Groq calls | Implemented; live model calls not verified |
+| PostgreSQL catalog query | Implemented; depends on provisioned schema and credentials |
+| Redis history | Implemented, best-effort, 30-minute TTL |
+| Chroma policy retrieval | Implemented; requires populated index/model |
+| React responsive chat UI | Implemented; browser viewport QA remains outstanding |
+| API request validation/errors/retry | Implemented and API-layer unit-tested with mocked fetch |
+| Session ID continuity | Implemented in tab session storage; real multi-turn backend behavior not verified |
+| Structured product commerce | Not implemented |
+| Authentication, caching, rate limiting | Not implemented |
+| Production deployment routing/CORS | Decision/configuration remains deployment-specific |
+
+## 22. Future roadmap
+
+- Run full browser-based responsive, keyboard, and screen-reader QA.
+- Execute end-to-end API tests against configured Groq, PostgreSQL, Redis, and Chroma services.
+- Decide and implement production same-origin routing or restricted CORS.
+- Add backend schema/migration and deployment configuration as a separate scoped change.
+- Consider structured product responses, authentication, caching, and rate limiting only when requirements and backend support are defined.
