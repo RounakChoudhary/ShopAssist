@@ -2,7 +2,7 @@
 
 ShopAssist is an AI-powered assistant designed for e-commerce platforms to help users discover products, compare specifications, and navigate shopping decisions.
 
-This repository currently houses the **core backend service**, which is structured as a multi-step routing pipeline to process user queries efficiently.
+This repository contains the **core backend service** and a new **React + TypeScript frontend foundation** for a polished shopping conversation experience. The frontend is not connected to the backend yet; API integration is the next implementation step.
 
 ---
 
@@ -39,15 +39,54 @@ To save on API token usage and keep response times fast, incoming messages don't
 - [x] **Phase 3:** 4-Way Intent Routing Gateway with strict JSON validation.
 - [ ] **Phase 4 (Next):** Database integration to fulfill `database_query` routes natively.
 - [ ] **Phase 5:** Adding conversation memory tracking, caching, and rate-limiting.
-- [ ] **Phase 6:** Building the Frontend interface and connecting it end-to-end.
+- [x] **Phase 6 (foundation):** Initial React + TypeScript + Vite interface and responsive conversational UI.
+- [ ] **Phase 7 (next):** Connect the frontend to the FastAPI `/chat` endpoint and support session continuity.
 
 ---
 
-##  Tech Stack
+## Tech Stack
 
-- **Framework:** FastAPI (Python)
-- **LLM Engine:** Groq Async Client SDK (`llama-3.1-8b-instant`)
-- **Validation:** Pydantic v2
+- **Backend framework:** FastAPI (Python)
+- **LLM engine:** Groq-compatible OpenAI Async Client (`llama-3.1-8b-instant`)
+- **Backend validation:** Pydantic v2
+- **Frontend:** React, TypeScript, Vite, and native CSS
+
+## Frontend foundation
+
+The `frontend/` directory contains the responsive ShopAssist welcome screen and conversation workspace. It currently provides local interface interactions only: messages are not sent to the backend and no assistant replies or product data are fabricated. Connecting it to FastAPI is planned for the next phase.
+
+```text
+frontend/
+├── index.html
+├── package.json
+├── package-lock.json
+├── tsconfig.json
+├── vite.config.ts
+└── src/
+    ├── App.tsx
+    ├── main.tsx
+    ├── styles.css
+    └── vite-env.d.ts
+```
+
+### Run the frontend
+
+Requires Node.js and npm. From the repository root:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Create a production build with:
+
+```bash
+cd frontend
+npm run build
+```
+
+The Vite development server is configured to listen on `0.0.0.0`. API proxying, backend connection, and production API routing are not configured in this foundation phase.
 
 ---
 
