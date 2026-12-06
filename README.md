@@ -123,9 +123,9 @@ The browser sends the returned session ID on subsequent requests in the same tab
 
 ## 11. Chroma policy retrieval
 
-Policy questions are embedded with `BAAI/bge-small-en-v1.5`, retrieve up to three chunks from Chroma, then call the LLM with policy context. The response includes source labels when chunks were found. The model is instructed to answer from the retrieved context and state when policy content is insufficient.
+Policy questions are embedded with `BAAI/bge-small-en-v1.5`, retrieve up to three chunks from Chroma, then call the LLM with policy context. The response includes source labels when chunks were found. The model is instructed to answer from the retrieved context and state when policy content is insufficient. An illustrative Shipping Policy draft is stored at `data/drafts/ShopSphere-Shipping-Policy-DRAFT.md`. It is not approved and is outside the current loader folder, so it is not part of the live Chroma corpus. Do not publish or ingest it until the business/legal owner approves its terms.
 
-`config.py` defaults are `POLICY_FOLDER=data/policies`, `CHROMA_DB_PATH=chroma_data`, and `CHROMA_COLLECTION_NAME=shopassist_policies`. The tracked policy Markdown files are in `data/`, so use `POLICY_FOLDER=data` when ingesting this repository’s policy files. Ingestion and runtime must use the same Chroma path and collection name.
+`config.py` defaults are `POLICY_FOLDER=data`, `CHROMA_DB_PATH=chroma_db`, and `CHROMA_COLLECTION_NAME=shop_policies`. These match the checked-in policy Markdown directory and the existing Chroma collection, which contains 191 chunks matching the 11 current source files. `data/drafts/` is intentionally outside the loader’s non-recursive source folder, so draft documents are not ingested. Ingestion and runtime use the same configured path and collection.
 
 ## 12. API documentation
 
@@ -201,12 +201,12 @@ PG_PORT=5432
 Optional policy settings (actual defaults are shown):
 
 ```env
-POLICY_FOLDER=data/policies
-CHROMA_DB_PATH=chroma_data
-CHROMA_COLLECTION_NAME=shopassist_policies
+POLICY_FOLDER=data
+CHROMA_DB_PATH=chroma_db
+CHROMA_COLLECTION_NAME=shop_policies
 ```
 
-For the checked-in policy files, set `POLICY_FOLDER=data`. Redis host/port are not configurable through environment variables in the current implementation. There is no frontend API secret or frontend `.env` setting.
+The default `POLICY_FOLDER=data` matches the checked-in policy sources. Redis host/port are not configurable through environment variables in the current implementation. There is no frontend API secret or frontend `.env` setting.
 
 ## 16. Windows PowerShell setup
 
@@ -242,7 +242,7 @@ npm run dev
 
 1. Provision PostgreSQL and its expected `products` table; configure the root `.env`.
 2. Start Redis (`docker compose up -d redis`) if session history is desired.
-3. If policy responses are needed, ingest the policy Markdown files into the configured Chroma collection: set `POLICY_FOLDER=data` for the checked-in documents and run `python -m scripts.ingest_policies` from the repository root. The sentence-transformer model may need to be downloaded on first use.
+3. If policy responses are needed, run `python -m scripts.ingest_policies` from the repository root. The default source folder is `data`; the unapproved shipping-policy draft in `data/drafts/` is intentionally excluded. The sentence-transformer model may need to be downloaded on first use.
 4. Start the API from the repository root: `uvicorn main:app --reload --host 0.0.0.0 --port 8000`.
 5. Start the Vite frontend in a second terminal using the commands in [Frontend installation](#13-frontend-installation).
 6. Open the Vite URL shown in the terminal (normally `http://localhost:5173`). API calls use the development proxy; the backend’s Swagger UI is at `http://127.0.0.1:8000/docs`.
@@ -288,7 +288,7 @@ Existing unit tests focus on RAG chunking, embeddings, ingestion, retrieval, and
 - Redis uses a hard-coded localhost URL. Production Redis configuration would require a backend change.
 - No authentication, user identity, or authorization exists.
 - No backend CORS policy or production reverse-proxy configuration is present.
-- README describes default policy settings from `config.py`; the checked-in Markdown location differs from the default `POLICY_FOLDER`, so set it to `data` when ingesting this checkout’s policy files.
+- The illustrative shipping-policy draft is not approved and is deliberately excluded from the live policy ingestion directory until review.
 - `GET /` is liveness only and does not prove dependencies are healthy.
 - No ESLint configuration, screenshots, or browser automation are included.
 
