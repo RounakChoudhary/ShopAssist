@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent, RefObject } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react'
 import { ChatApiError, sendChatMessage } from './lib/chat-api'
 
 type Message = { id: number; role: 'user' | 'assistant'; content: string; sources?: string[] }
@@ -15,6 +15,102 @@ const suggestions = [
   { eyebrow: 'Compare with confidence', text: 'What should I look for in noise-cancelling headphones?' },
   { eyebrow: 'The practical details', text: 'How do returns and refunds work?' },
 ]
+
+function renderInline(text: string, keyPrefix: string) {
+  const pattern = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|`[^`]+`)/g
+  const parts = text.split(pattern).filter(Boolean)
+  return parts.map((part, index) => {
+    const key = `${keyPrefix}-${index}`
+    if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
+      return <strong key={key}>{part.slice(2, -2)}</strong>
+    }
+    if ((part.startsWith('*') && part.endsWith('*')) || (part.startsWith('_') && part.endsWith('_'))) {
+      return <em key={key}>{part.slice(1, -1)}</em>
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return <code key={key}>{part.slice(1, -1)}</code>
+    }
+    return part
+  })
+}
+
+function splitTableRow(line: string) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
+}
+
+function isTableDivider(line: string) {
+  const cells = splitTableRow(line)
+  return line.includes('|') && cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell))
+}
+
+function AssistantContent({ content }: { content: string }) {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n')
+  const blocks: ReactNode[] = []
+  let index = 0
+
+  while (index < lines.length) {
+    const line = lines[index].trim()
+    if (!line) { index += 1; continue }
+
+    if (index + 1 < lines.length && line.includes('|') && isTableDivider(lines[index + 1])) {
+      const headers = splitTableRow(line)
+      index += 2
+      const rows: string[][] = []
+      while (index < lines.length && lines[index].trim().includes('|')) {
+        rows.push(splitTableRow(lines[index]))
+        index += 1
+      }
+      blocks.push(
+        <div className="message-table-wrap" key={`table-${blocks.length}`} role="region" aria-label="Response table" tabIndex={0}>
+          <table className="message-table">
+            <thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{renderInline(cell, `th-${blocks.length}-${cellIndex}`)}</th>)}</tr></thead>
+            <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{renderInline(row[cellIndex] ?? '', `td-${blocks.length}-${rowIndex}-${cellIndex}`)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>,
+      )
+      continue
+    }
+
+    const heading = line.match(/^(#{1,6})\s+(.+)$/)
+    if (heading) {
+      const level = Math.min(heading[1].length, 4) + 1
+      const HeadingTag = `h${level}` as 'h2' | 'h3' | 'h4' | 'h5'
+      blocks.push(<HeadingTag key={`heading-${blocks.length}`}>{renderInline(heading[2], `heading-${blocks.length}`)}</HeadingTag>)
+      index += 1
+      continue
+    }
+
+    if (/^[-*+]\s+/.test(line)) {
+      const items: string[] = []
+      while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
+        items.push(lines[index].trim().replace(/^[-*+]\s+/, ''))
+        index += 1
+      }
+      blocks.push(<ul key={`list-${blocks.length}`}>{items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item, `list-${blocks.length}-${itemIndex}`)}</li>)}</ul>)
+      continue
+    }
+
+    if (/^\d+[.)]\s+/.test(line)) {
+      const items: string[] = []
+      while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index])) {
+        items.push(lines[index].trim().replace(/^\d+[.)]\s+/, ''))
+        index += 1
+      }
+      blocks.push(<ol key={`list-${blocks.length}`}>{items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item, `list-${blocks.length}-${itemIndex}`)}</li>)}</ol>)
+      continue
+    }
+
+    const paragraph = [line]
+    index += 1
+    while (index < lines.length && lines[index].trim() && !/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/.test(lines[index]) && !(lines[index].includes('|') && index + 1 < lines.length && isTableDivider(lines[index + 1]))) {
+      paragraph.push(lines[index].trim())
+      index += 1
+    }
+    blocks.push(<p key={`paragraph-${blocks.length}`}>{renderInline(paragraph.join(' '), `paragraph-${blocks.length}`)}</p>)
+  }
+
+  return <div className="message-content">{blocks}</div>
+}
 
 function Mark() {
   return <span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 30 30"><path d="M5 22.5 12.5 7l5 10 3-6 4.5 11.5"/><path d="M5 22.5h20"/></svg></span>
@@ -165,7 +261,7 @@ function App() {
               {messages.map((message) => (
                 <article className={`message message-${message.role}`} key={message.id}>
                   <div className="message-label">{message.role === 'user' ? 'YOU' : 'SHOPASSIST'}</div>
-                  <div className="message-body">{message.content}</div>
+                  <div className="message-body">{message.role === 'assistant' ? <AssistantContent content={message.content} /> : message.content}</div>
                   {message.sources && message.sources.length > 0 && <div className="sources"><button onClick={() => setSourcesOpen(sourcesOpen === message.id ? null : message.id)} type="button" aria-expanded={sourcesOpen === message.id}>Sources <span>{sourcesOpen === message.id ? '−' : '+'}</span></button>{sourcesOpen === message.id && <ul>{message.sources.map((source) => <li key={source}>{source}</li>)}</ul>}</div>}
                 </article>
               ))}

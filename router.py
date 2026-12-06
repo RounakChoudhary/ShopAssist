@@ -1,6 +1,6 @@
 import random
 from fastapi import HTTPException
-from config import client, GREETING_RESPONSES
+from config import client, GREETING_RESPONSES, LLM_MODEL
 from prompts import SHOPASSIST_SYSTEM_PROMPT
 from query_builder import run_query
 from rag.policy_service import answer_policy_query
@@ -90,7 +90,7 @@ async def handle_routing(intent_data: dict, user_message: str, conversation_hist
             ]
 
             response = await client.chat.completions.create(
-                model="llama-3.1-8b-instant",
+                model=LLM_MODEL,
                 messages=messages,
                 temperature=0.4,
                 max_tokens=300

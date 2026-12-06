@@ -37,6 +37,9 @@ if not LLM_API_KEY:
     print("[DEV ERROR] Setup Failed: OPENAI_API_KEY missing in environment variables.")
     raise RuntimeError("OPENAI_API_KEY is not set.")
 
+# Keep the model configurable because provider model IDs can change over time.
+LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
+
 # Global Clients
 
 redis_client = redis.Redis(host="localhost", port=6379, decode_responses=True)

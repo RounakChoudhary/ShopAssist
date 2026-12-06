@@ -1,6 +1,6 @@
 import json
 from fastapi import HTTPException
-from config import client
+from config import client, LLM_MODEL
 from prompts import INTENT_CLASSIFIER_PROMPT
 from session_store import trim_history
 
@@ -20,7 +20,7 @@ async def classify_intent(user_message: str, conversation_history: list[dict] | 
         ]
 
         guard_response = await client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=LLM_MODEL,
             messages=messages,
             temperature=0.2,
             max_tokens=100,

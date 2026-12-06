@@ -1,4 +1,4 @@
-from config import CHROMA_COLLECTION_NAME, CHROMA_DB_PATH, client
+from config import CHROMA_COLLECTION_NAME, CHROMA_DB_PATH, client, LLM_MODEL
 from rag.retriever import Retriever
 from rag.vector_store import VectorStore
 
@@ -58,7 +58,7 @@ async def answer_policy_query(user_message: str) -> dict:
 
     context = _format_policy_context(retrieved_chunks)
     response = await client.chat.completions.create(
-        model="llama-3.1-8b-instant",
+        model=LLM_MODEL,
         messages=[
             {"role": "system", "content": POLICY_ANSWER_SYSTEM_PROMPT},
             {

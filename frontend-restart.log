@@ -1,0 +1,12 @@
+
+> shopassist-frontend@0.1.0 dev
+> vite --host 0.0.0.0 --host 0.0.0.0
+
+3:32:55 am [vite] (client) Re-optimizing dependencies because vite config has changed
+
+  VITE v8.4.1  ready in 896 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: http://172.31.120.51:5173/  Wi-Fi
+  ➜  Network: http://172.25.224.1:5173/   vEthernet (WSL (Hyp…
+  ➜  press h + enter to show help

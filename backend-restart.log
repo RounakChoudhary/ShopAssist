@@ -1,0 +1,19 @@
+[DEV LOG] Health Check hit on Root Endpoint.
+INFO:     127.0.0.1:55551 - "GET / HTTP/1.1" 200 OK
+[DEV LOG] Health Check hit on Root Endpoint.
+INFO:     127.0.0.1:55553 - "GET / HTTP/1.1" 200 OK
+[DEV ERROR] Gatekeeper system level crash: Connection error.
+[DEV LOG] Invoking Main Shopping LLM Execution...
+[DEV ERROR] Main Shopping LLM API Call Failed: Connection error.
+[DEV WARNING] Handled HTTP Exception Raised: Code 502 - Shopping intelligence layer down.
+INFO:     127.0.0.1:63174 - "POST /chat HTTP/1.1" 502 Bad Gateway
+[DEV ERROR] Gatekeeper system level crash: Connection error.
+[DEV LOG] Invoking Main Shopping LLM Execution...
+[DEV ERROR] Main Shopping LLM API Call Failed: Connection error.
+[DEV WARNING] Handled HTTP Exception Raised: Code 502 - Shopping intelligence layer down.
+INFO:     127.0.0.1:55158 - "POST /chat HTTP/1.1" 502 Bad Gateway
+[DEV ERROR] Gatekeeper system level crash: Connection error.
+[DEV LOG] Invoking Main Shopping LLM Execution...
+[DEV ERROR] Main Shopping LLM API Call Failed: Connection error.
+[DEV WARNING] Handled HTTP Exception Raised: Code 502 - Shopping intelligence layer down.
+INFO:     127.0.0.1:51853 - "POST /chat HTTP/1.1" 502 Bad Gateway
