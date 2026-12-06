@@ -1,7 +1,14 @@
 import { useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, RefObject } from 'react'
+import { ChatApiError, sendChatMessage } from './lib/chat-api'
 
 type Message = { id: number; role: 'user' | 'assistant'; content: string; sources?: string[] }
+
+const SESSION_STORAGE_KEY = 'shopassist-session-id'
+
+function readSessionId(): string | null {
+  try { return sessionStorage.getItem(SESSION_STORAGE_KEY) } catch { return null }
+}
 
 const suggestions = [
   { eyebrow: 'A considered upgrade', text: 'Help me choose a laptop for work and travel' },
@@ -20,30 +27,70 @@ function ArrowIcon() {
 function App() {
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
+  const [sessionId, setSessionId] = useState<string | null>(readSessionId)
   const [failedMessage, setFailedMessage] = useState('')
+  const [errorMessage, setErrorMessage] = useState('')
+  const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState('')
   const [sourcesOpen, setSourcesOpen] = useState<number | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const activeRequest = useRef<AbortController | null>(null)
+  const nextMessageId = useRef(0)
   const hasConversation = messages.length > 0
 
   function resetConversation() {
+    activeRequest.current?.abort()
+    activeRequest.current = null
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY) } catch { /* Storage may be disabled by the browser. */ }
+    setSessionId(null)
     setMessages([])
     setDraft('')
     setFailedMessage('')
+    setErrorMessage('')
+    setLoading(false)
     setNotice('')
     setSourcesOpen(null)
     requestAnimationFrame(() => textareaRef.current?.focus())
   }
 
-  function sendMessage(event?: FormEvent) {
-    event?.preventDefault()
-    const content = draft.trim()
-    if (!content || failedMessage) return
-    setMessages((current) => [...current, { id: Date.now(), role: 'user', content }])
-    setFailedMessage(content)
+  async function submitMessage(content: string, addUserMessage = true) {
+    if (!content || activeRequest.current) return
+    const controller = new AbortController()
+    activeRequest.current = controller
+    setLoading(true)
+    setFailedMessage('')
+    setErrorMessage('')
     setNotice('')
+    if (addUserMessage) setMessages((current) => [...current, { id: ++nextMessageId.current, role: 'user', content }])
     setDraft('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
+
+    try {
+      const reply = await sendChatMessage(content, sessionId, controller.signal)
+      if (activeRequest.current !== controller) return
+      setSessionId(reply.session_id)
+      try { sessionStorage.setItem(SESSION_STORAGE_KEY, reply.session_id) } catch { /* Keep the session in memory for this page. */ }
+      setMessages((current) => [...current, {
+        id: ++nextMessageId.current, role: 'assistant', content: reply.response,
+        ...(reply.sources ? { sources: reply.sources } : {}),
+      }])
+    } catch (error) {
+      if (activeRequest.current !== controller || (error instanceof DOMException && error.name === 'AbortError')) return
+      setFailedMessage(content)
+      setErrorMessage(error instanceof ChatApiError ? error.message : 'Something went wrong. Please try again.')
+    } finally {
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+        setLoading(false)
+      }
+    }
+  }
+
+  function sendMessage(event?: FormEvent) {
+    event?.preventDefault()
+    if (loading || failedMessage) return
+    const content = draft.trim()
+    if (content) void submitMessage(content)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -62,10 +109,7 @@ function App() {
   }
 
   function retryMessage() {
-    setDraft(failedMessage)
-    setFailedMessage('')
-    setNotice('Your message is back in the composer. It has not been sent.')
-    requestAnimationFrame(() => textareaRef.current?.focus())
+    if (failedMessage) void submitMessage(failedMessage, false)
   }
 
   return (
@@ -88,7 +132,7 @@ function App() {
               <h1 id="welcome-title">Find the right thing.<br /><em>Feel good about it.</em></h1>
               <p className="intro">A thoughtful shopping companion to help you explore options, compare what matters, and make a choice that feels right for you.</p>
               <div className="composer-wrap welcome-composer">
-<Composer value={draft} setValue={setDraft} onSend={sendMessage} onKeyDown={handleKeyDown} textareaRef={textareaRef} disabled={Boolean(failedMessage)} />
+<Composer value={draft} setValue={setDraft} onSend={sendMessage} onKeyDown={handleKeyDown} textareaRef={textareaRef} disabled={loading || Boolean(failedMessage)} />
                 <div className="composer-foot"><span>Ask naturally. There’s no wrong place to start.</span><span>↵ <span className="muted">to send</span></span></div>
               </div>
               <div className="suggestion-area">
@@ -128,12 +172,13 @@ function App() {
                   {message.sources && message.sources.length > 0 && <div className="sources"><button onClick={() => setSourcesOpen(sourcesOpen === message.id ? null : message.id)} type="button" aria-expanded={sourcesOpen === message.id}>Sources <span>{sourcesOpen === message.id ? '−' : '+'}</span></button>{sourcesOpen === message.id && <ul>{message.sources.map((source) => <li key={source}>{source}</li>)}</ul>}</div>}
                 </article>
               ))}
-              {failedMessage && <div className="connection-note" role="status"><span className="note-icon">!</span><div><strong>This message hasn’t been sent.</strong><p>The chat service is not connected yet. Your text is safe here; API integration is the next step.</p></div><button type="button" onClick={retryMessage}>Return to composer <ArrowIcon /></button></div>}
+              {loading && <div className="loading-message" role="status"><span className="loading-dots" aria-hidden="true"><i /><i /><i /></span><span>ShopAssist is thinking…</span></div>}
+              {failedMessage && <div className="connection-note" role="alert"><span className="note-icon">!</span><div><strong>This message wasn’t delivered.</strong><p>{errorMessage} Your message is preserved so you can retry.</p></div><button type="button" onClick={retryMessage}>Retry message <ArrowIcon /></button></div>}
               {notice && <p className="inline-notice" role="status">{notice}</p>}
             </div>
             <div className="conversation-bottom">
-              {!failedMessage && <div className="followup-prompts">{suggestions.slice(0, 2).map((item) => <button key={item.eyebrow} type="button" onClick={() => choosePrompt(item.text)}>{item.text}<span>＋</span></button>)}</div>}
-              <div className="composer-wrap"><Composer value={draft} setValue={setDraft} onSend={sendMessage} onKeyDown={handleKeyDown} textareaRef={textareaRef} disabled={Boolean(failedMessage)} /><div className="composer-foot"><span>ShopAssist is a shopping companion, not a storefront.</span><span>↵ <span className="muted">to send</span></span></div></div>
+              {!failedMessage && !loading && <div className="followup-prompts">{suggestions.slice(0, 2).map((item) => <button key={item.eyebrow} type="button" onClick={() => choosePrompt(item.text)}>{item.text}<span>＋</span></button>)}</div>}
+              <div className="composer-wrap"><Composer value={draft} setValue={setDraft} onSend={sendMessage} onKeyDown={handleKeyDown} textareaRef={textareaRef} disabled={loading || Boolean(failedMessage)} /><div className="composer-foot"><span>ShopAssist is a shopping companion, not a storefront.</span><span>↵ <span className="muted">to send</span></span></div></div>
             </div>
           </section>
         )}
