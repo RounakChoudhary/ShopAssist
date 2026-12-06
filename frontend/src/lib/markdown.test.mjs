@@ -32,6 +32,25 @@ test('renders model markdown headings, emphasis, and GFM tables as semantic mark
   assert.doesNotMatch(html, /\| ---/)
 })
 
+test('formats a complete recommendation-style reply with headings, emphasis, and GFM tables', () => {
+  const html = renderReply([
+    "### Let’s Find the Perfect Work & Travel Laptop for You",
+    '',
+    "To narrow it down, I’ll need a few quick details:",
+    '',
+    '| What I’m looking for | Why it matters | Example questions |',
+    '| --- | --- | --- |',
+    '| **Budget** | Keeps the options realistic | “I’d like to stay under $1,200.” |',
+    '| **Operating System** | Windows, macOS, or Chrome OS? | “I’m comfortable with Windows 11.” |',
+  ].join('\n'))
+
+  assert.match(html, /<h3>Let’s Find the Perfect Work &amp; Travel Laptop for You<\/h3>/)
+  assert.match(html, /<strong>Budget<\/strong>/)
+  assert.match(html, /<table>/)
+  assert.match(html, /<th>What I’m looking for<\/th>/)
+  assert.doesNotMatch(html, /\| ---/)
+})
+
 test('does not render remote Markdown images or interpret raw HTML', () => {
   const image = renderReply('![product](https://example.invalid/pixel)')
   const rawHtml = renderReply('<img src="https://example.invalid/pixel" onerror="alert(1)">')
