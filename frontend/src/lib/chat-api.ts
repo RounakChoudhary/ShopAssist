@@ -7,9 +7,12 @@ export type ChatReply = {
 export type BackendHealth = { status: string; message: string }
 
 export class ChatApiError extends Error {
-  constructor(message: string, readonly status?: number) {
+  readonly status?: number
+
+  constructor(message: string, status?: number) {
     super(message)
     this.name = 'ChatApiError'
+    this.status = status
   }
 }
 

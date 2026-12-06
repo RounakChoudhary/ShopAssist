@@ -31,7 +31,6 @@ function App() {
   const [failedMessage, setFailedMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [loading, setLoading] = useState(false)
-  const [notice, setNotice] = useState('')
   const [sourcesOpen, setSourcesOpen] = useState<number | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const activeRequest = useRef<AbortController | null>(null)
@@ -48,7 +47,6 @@ function App() {
     setFailedMessage('')
     setErrorMessage('')
     setLoading(false)
-    setNotice('')
     setSourcesOpen(null)
     requestAnimationFrame(() => textareaRef.current?.focus())
   }
@@ -60,7 +58,6 @@ function App() {
     setLoading(true)
     setFailedMessage('')
     setErrorMessage('')
-    setNotice('')
     if (addUserMessage) setMessages((current) => [...current, { id: ++nextMessageId.current, role: 'user', content }])
     setDraft('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
@@ -124,7 +121,7 @@ function App() {
         </div>
       </header>
 
-      <main className={`workspace ${hasConversation ? 'in-conversation' : ''}`}>
+      <main className="workspace">
         {!hasConversation ? (
           <section className="welcome" aria-labelledby="welcome-title">
             <div className="welcome-copy">
@@ -174,7 +171,6 @@ function App() {
               ))}
               {loading && <div className="loading-message" role="status"><span className="loading-dots" aria-hidden="true"><i /><i /><i /></span><span>ShopAssist is thinking…</span></div>}
               {failedMessage && <div className="connection-note" role="alert"><span className="note-icon">!</span><div><strong>This message wasn’t delivered.</strong><p>{errorMessage} Your message is preserved so you can retry.</p></div><button type="button" onClick={retryMessage}>Retry message <ArrowIcon /></button></div>}
-              {notice && <p className="inline-notice" role="status">{notice}</p>}
             </div>
             <div className="conversation-bottom">
               {!failedMessage && !loading && <div className="followup-prompts">{suggestions.slice(0, 2).map((item) => <button key={item.eyebrow} type="button" onClick={() => choosePrompt(item.text)}>{item.text}<span>＋</span></button>)}</div>}
