@@ -11,7 +11,7 @@ ShopAssist helps customers explore shopping options, compare choices, ask store-
 ## 2. Product features
 
 - Responsive welcome screen, conversation view, and suggested prompts.
-- Plain-text assistant responses; policy source labels appear only when the API provides them.
+- Safe Markdown rendering for assistant replies (including tables, headings, and emphasis); policy source labels appear only when the API provides them.
 - Product catalog lookup routed through PostgreSQL. Catalog output is formatted text, not structured products.
 - Request loading, timeout, network, server, malformed-response, and empty-response handling, with retry that preserves the failed message.
 - Tab-scoped session continuity through the backend-issued `session_id`.
@@ -26,14 +26,14 @@ No application screenshots are checked into this repository. A browser/screensho
 
 | Area | Technology |
 |---|---|
-| Frontend | React, TypeScript, Vite, native CSS and `fetch` |
+| Frontend | React, TypeScript, Vite, `react-markdown`, `remark-gfm`, native CSS and `fetch` |
 | Backend | FastAPI, Python, Pydantic v2, Uvicorn |
 | LLM client/model | OpenAI-compatible async client targeting Groq; `llama-3.1-8b-instant` |
 | Catalog | PostgreSQL, `psycopg2`, parameterized SQL |
 | Conversation history | Redis async client |
 | Policy retrieval | Sentence Transformers (`BAAI/bge-small-en-v1.5`) and Chroma |
 
-The frontend uses no component library or state-management package. Its only UI/runtime packages are React and React DOM; Vite, TypeScript, and React type definitions are development dependencies.
+The frontend uses no component library or state-management package. React Markdown and its GFM plugin render assistant text safely; raw HTML and remote Markdown images are not rendered. The UI/runtime dependencies are React, React DOM, `react-markdown`, and `remark-gfm`; Vite, TypeScript, and React type definitions are development dependencies.
 
 ## 5. System architecture
 
@@ -82,7 +82,7 @@ frontend/
         └── chat-api.test.mjs
 ```
 
-`App.tsx` owns conversation UI state and the request lifecycle. `lib/chat-api.ts` centralizes relative API paths, payload validation, status/error mapping, timeout, cancellation, and the health response check. The API response is rendered as text using React; arbitrary text is not interpreted as HTML or product data.
+`App.tsx` owns conversation UI state and the request lifecycle. `lib/chat-api.ts` centralizes relative API paths, payload validation, status/error mapping, timeout, cancellation, and the health response check. Assistant response strings are rendered as Markdown with `react-markdown` and `remark-gfm` (including tables); raw HTML and images are not enabled, and text is never interpreted as product data.
 
 The session ID is stored in `sessionStorage`, so it is scoped to a browser tab. The transcript is not persisted by the frontend. Starting a new conversation clears both local messages and the stored ID. A session ID is not an authentication credential.
 
@@ -150,7 +150,7 @@ Request body:
 `message` is required. `session_id` may be omitted or null for a new session. Successful response shape:
 
 ```json
-{"response":"Plain-text answer","session_id":"server-issued-id","sources":["optional policy source label"]}
+{"response":"Response text (which may contain Markdown)","session_id":"server-issued-id","sources":["optional policy source label"]}
 ```
 
 `sources` is optional and currently associated with policy replies. Product query results are in `response` as text. The frontend requires a non-empty string `response` and a non-empty string `session_id`; malformed or missing values are treated as failed requests. The API does not define a custom error schema for the frontend. FastAPI validation errors use the framework defaults; chat processing can return HTTP 500 or 502 depending on the failing backend route.
@@ -260,7 +260,7 @@ npm run typecheck
 npm run build
 ```
 
-The API service tests use Node’s built-in test runner and mock `fetch`; they check request/session payloads, optional sources, HTTP failures, malformed responses, network errors, timeout handling, and health-response validation. They do not simulate successful real-backend behavior. There is no configured ESLint/lint script; no linter dependency has been added.
+The frontend tests use Node’s built-in test runner. API-service tests mock `fetch` and cover request/session payloads, optional sources, HTTP failures, malformed responses, network errors, timeout handling, and health-response validation. Markdown-rendering tests verify semantic headings, emphasis, GFM tables, and that raw HTML and remote images are not rendered. They do not simulate successful real-backend behavior. There is no configured ESLint/lint script; no linter dependency has been added.
 
 ### Backend
 

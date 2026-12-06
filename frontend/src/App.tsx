@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent, RefObject } from 'react'
+import { memo, useRef, useState } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { ChatApiError, sendChatMessage } from './lib/chat-api'
 
 type Message = { id: number; role: 'user' | 'assistant'; content: string; sources?: string[] }
@@ -23,6 +25,15 @@ function Mark() {
 function ArrowIcon() {
   return <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10 5l5 5-5 5" /></svg>
 }
+
+const markdownPlugins = [remarkGfm]
+const markdownComponents = {
+  table: ({ children }: { children?: ReactNode }) => <div className="markdown-table-wrap"><table>{children}</table></div>,
+  img: () => null,
+}
+const AssistantResponse = memo(({ content }: { content: string }) => (
+  <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents}>{content}</ReactMarkdown>
+))
 
 function App() {
   const [messages, setMessages] = useState<Message[]>([])
@@ -165,7 +176,11 @@ function App() {
               {messages.map((message) => (
                 <article className={`message message-${message.role}`} key={message.id}>
                   <div className="message-label">{message.role === 'user' ? 'YOU' : 'SHOPASSIST'}</div>
-                  <div className="message-body">{message.content}</div>
+                  <div className={`message-body ${message.role === 'assistant' ? 'assistant-markdown' : ''}`}>
+                    {message.role === 'assistant'
+                      ? <AssistantResponse content={message.content} />
+                      : message.content}
+                  </div>
                   {message.sources && message.sources.length > 0 && <div className="sources"><button onClick={() => setSourcesOpen(sourcesOpen === message.id ? null : message.id)} type="button" aria-expanded={sourcesOpen === message.id}>Sources <span>{sourcesOpen === message.id ? '−' : '+'}</span></button>{sourcesOpen === message.id && <ul>{message.sources.map((source) => <li key={source}>{source}</li>)}</ul>}</div>}
                 </article>
               ))}
