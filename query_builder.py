@@ -42,6 +42,19 @@ def build_query(filters: dict):
         where_clauses.append("price > %s")
         values.append(filters["price_gt"])
 
+    # Availability claims must be grounded in currently listed stock.
+    where_clauses.append("stock_quantity > 0")
+
+    search_terms = filters.get("search_terms") or []
+    if isinstance(search_terms, str):
+        search_terms = [search_terms]
+    if isinstance(search_terms, list):
+        for term in search_terms[:5]:
+            if isinstance(term, str) and term.strip():
+                where_clauses.append("(product_name ILIKE %s OR category ILIKE %s)")
+                pattern = f"%{term.strip()}%"
+                values.extend([pattern, pattern])
+
     attributes = filters.get("attributes") or {}
     if attributes:
         where_clauses.append("attributes @> %s::jsonb")

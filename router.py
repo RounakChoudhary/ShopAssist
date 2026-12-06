@@ -52,6 +52,15 @@ async def handle_routing(intent_data: dict, user_message: str, conversation_hist
         print("[DEV LOG] Routing directly to Database Branch...")
         try:
             params = intent_data.get("filters") or {}
+            has_catalog_filter = any((
+                params.get("category"),
+                params.get("search_terms"),
+                params.get("price_lt") is not None,
+                params.get("price_gt") is not None,
+                params.get("attributes"),
+            ))
+            if not has_catalog_filter:
+                return {"response": "I can only recommend items that I can verify in the product catalog. I couldn't identify a specific catalog match for that request—could you name the item or category you want?"}
             rows = run_query(params)
             print(f"params: {params}")
 
@@ -60,7 +69,7 @@ async def handle_routing(intent_data: dict, user_message: str, conversation_hist
             raise HTTPException(status_code=500, detail="Database query failed.")
 
         if not rows:
-            return {"response": "I couldn't find any products matching that. Want to try different filters?"}
+            return {"response": "I couldn't find any matching in-stock items in the product catalog, so I can't recommend that item as available. Want to try a different item or adjust the filters?"}
 
         # Format rows into a plain, scannable reply — no LLM call needed for this branch
         lines = []
