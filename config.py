@@ -16,17 +16,17 @@ def get_project_path(env_name: str, default: str) -> Path:
 
 POLICY_FOLDER = get_project_path(
     "POLICY_FOLDER",
-    "data/policies",
+    "data",
 )
 
 CHROMA_DB_PATH = get_project_path(
     "CHROMA_DB_PATH",
-    "chroma_data",
+    "chroma_db",
 )
 
 CHROMA_COLLECTION_NAME = os.getenv(
     "CHROMA_COLLECTION_NAME",
-    "shopassist_policies",
+    "shop_policies",
 )
 
 

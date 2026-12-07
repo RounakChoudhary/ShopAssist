@@ -11,7 +11,7 @@ ShopAssist helps customers explore shopping options, compare choices, ask store-
 ## 2. Product features
 
 - Responsive welcome screen, conversation view, and suggested prompts.
-- Plain-text assistant responses; policy source labels appear only when the API provides them.
+- Safe Markdown rendering for assistant replies (including tables, headings, and emphasis); policy source labels appear only when the API provides them.
 - Product catalog lookup routed through PostgreSQL. Catalog output is formatted text, not structured products.
 - Request loading, timeout, network, server, malformed-response, and empty-response handling, with retry that preserves the failed message.
 - Tab-scoped session continuity through the backend-issued `session_id`.
@@ -26,14 +26,14 @@ No application screenshots are checked into this repository. A browser/screensho
 
 | Area | Technology |
 |---|---|
-| Frontend | React, TypeScript, Vite, native CSS and `fetch` |
+| Frontend | React, TypeScript, Vite, `react-markdown`, `remark-gfm`, native CSS and `fetch` |
 | Backend | FastAPI, Python, Pydantic v2, Uvicorn |
 | LLM client/model | OpenAI-compatible async client targeting Groq; `llama-3.1-8b-instant` |
 | Catalog | PostgreSQL, `psycopg2`, parameterized SQL |
 | Conversation history | Redis async client |
 | Policy retrieval | Sentence Transformers (`BAAI/bge-small-en-v1.5`) and Chroma |
 
-The frontend uses no component library or state-management package. Its only UI/runtime packages are React and React DOM; Vite, TypeScript, and React type definitions are development dependencies.
+The frontend uses no component library or state-management package. React Markdown and its GFM plugin render assistant text safely; raw HTML and remote Markdown images are not rendered. The UI/runtime dependencies are React, React DOM, `react-markdown`, and `remark-gfm`; Vite, TypeScript, and React type definitions are development dependencies.
 
 ## 5. System architecture
 
@@ -82,7 +82,7 @@ frontend/
         └── chat-api.test.mjs
 ```
 
-`App.tsx` owns conversation UI state and the request lifecycle. `lib/chat-api.ts` centralizes relative API paths, payload validation, status/error mapping, timeout, cancellation, and the health response check. The API response is rendered as text using React; arbitrary text is not interpreted as HTML or product data.
+`App.tsx` owns conversation UI state and the request lifecycle. `lib/chat-api.ts` centralizes relative API paths, payload validation, status/error mapping, timeout, cancellation, and the health response check. Assistant response strings are rendered as Markdown with `react-markdown` and `remark-gfm` (including tables); raw HTML and images are not enabled, and text is never interpreted as product data.
 
 The session ID is stored in `sessionStorage`, so it is scoped to a browser tab. The transcript is not persisted by the frontend. Starting a new conversation clears both local messages and the stored ID. A session ID is not an authentication credential.
 
@@ -123,9 +123,9 @@ The browser sends the returned session ID on subsequent requests in the same tab
 
 ## 11. Chroma policy retrieval
 
-Policy questions are embedded with `BAAI/bge-small-en-v1.5`, retrieve up to three chunks from Chroma, then call the LLM with policy context. The response includes source labels when chunks were found. The model is instructed to answer from the retrieved context and state when policy content is insufficient.
+Policy questions are embedded with `BAAI/bge-small-en-v1.5`, retrieve up to three chunks from Chroma, then call the LLM with policy context. The response includes source labels when chunks were found. The model is instructed to answer from the retrieved context and state when policy content is insufficient. An illustrative Shipping Policy draft is stored at `data/drafts/ShopSphere-Shipping-Policy-DRAFT.md`. It is not approved and is outside the current loader folder, so it is not part of the live Chroma corpus. Do not publish or ingest it until the business/legal owner approves its terms.
 
-`config.py` defaults are `POLICY_FOLDER=data/policies`, `CHROMA_DB_PATH=chroma_data`, and `CHROMA_COLLECTION_NAME=shopassist_policies`. The tracked policy Markdown files are in `data/`, so use `POLICY_FOLDER=data` when ingesting this repository’s policy files. Ingestion and runtime must use the same Chroma path and collection name.
+`config.py` defaults are `POLICY_FOLDER=data`, `CHROMA_DB_PATH=chroma_db`, and `CHROMA_COLLECTION_NAME=shop_policies`. These match the checked-in policy Markdown directory and the existing Chroma collection, which contains 191 chunks matching the 11 current source files. `data/drafts/` is intentionally outside the loader’s non-recursive source folder, so draft documents are not ingested. Ingestion and runtime use the same configured path and collection.
 
 ## 12. API documentation
 
@@ -150,7 +150,7 @@ Request body:
 `message` is required. `session_id` may be omitted or null for a new session. Successful response shape:
 
 ```json
-{"response":"Plain-text answer","session_id":"server-issued-id","sources":["optional policy source label"]}
+{"response":"Response text (which may contain Markdown)","session_id":"server-issued-id","sources":["optional policy source label"]}
 ```
 
 `sources` is optional and currently associated with policy replies. Product query results are in `response` as text. The frontend requires a non-empty string `response` and a non-empty string `session_id`; malformed or missing values are treated as failed requests. The API does not define a custom error schema for the frontend. FastAPI validation errors use the framework defaults; chat processing can return HTTP 500 or 502 depending on the failing backend route.
@@ -201,12 +201,12 @@ PG_PORT=5432
 Optional policy settings (actual defaults are shown):
 
 ```env
-POLICY_FOLDER=data/policies
-CHROMA_DB_PATH=chroma_data
-CHROMA_COLLECTION_NAME=shopassist_policies
+POLICY_FOLDER=data
+CHROMA_DB_PATH=chroma_db
+CHROMA_COLLECTION_NAME=shop_policies
 ```
 
-For the checked-in policy files, set `POLICY_FOLDER=data`. Redis host/port are not configurable through environment variables in the current implementation. There is no frontend API secret or frontend `.env` setting.
+The default `POLICY_FOLDER=data` matches the checked-in policy sources. Redis host/port are not configurable through environment variables in the current implementation. There is no frontend API secret or frontend `.env` setting.
 
 ## 16. Windows PowerShell setup
 
@@ -242,7 +242,7 @@ npm run dev
 
 1. Provision PostgreSQL and its expected `products` table; configure the root `.env`.
 2. Start Redis (`docker compose up -d redis`) if session history is desired.
-3. If policy responses are needed, ingest the policy Markdown files into the configured Chroma collection: set `POLICY_FOLDER=data` for the checked-in documents and run `python -m scripts.ingest_policies` from the repository root. The sentence-transformer model may need to be downloaded on first use.
+3. If policy responses are needed, run `python -m scripts.ingest_policies` from the repository root. The default source folder is `data`; the unapproved shipping-policy draft in `data/drafts/` is intentionally excluded. The sentence-transformer model may need to be downloaded on first use.
 4. Start the API from the repository root: `uvicorn main:app --reload --host 0.0.0.0 --port 8000`.
 5. Start the Vite frontend in a second terminal using the commands in [Frontend installation](#13-frontend-installation).
 6. Open the Vite URL shown in the terminal (normally `http://localhost:5173`). API calls use the development proxy; the backend’s Swagger UI is at `http://127.0.0.1:8000/docs`.
@@ -260,7 +260,7 @@ npm run typecheck
 npm run build
 ```
 
-The API service tests use Node’s built-in test runner and mock `fetch`; they check request/session payloads, optional sources, HTTP failures, malformed responses, network errors, timeout handling, and health-response validation. They do not simulate successful real-backend behavior. There is no configured ESLint/lint script; no linter dependency has been added.
+The frontend tests use Node’s built-in test runner. API-service tests mock `fetch` and cover request/session payloads, optional sources, HTTP failures, malformed responses, network errors, timeout handling, and health-response validation. Markdown-rendering tests verify semantic headings, emphasis, GFM tables, and that raw HTML and remote images are not rendered. They do not simulate successful real-backend behavior. There is no configured ESLint/lint script; no linter dependency has been added.
 
 ### Backend
 
@@ -288,7 +288,7 @@ Existing unit tests focus on RAG chunking, embeddings, ingestion, retrieval, and
 - Redis uses a hard-coded localhost URL. Production Redis configuration would require a backend change.
 - No authentication, user identity, or authorization exists.
 - No backend CORS policy or production reverse-proxy configuration is present.
-- README describes default policy settings from `config.py`; the checked-in Markdown location differs from the default `POLICY_FOLDER`, so set it to `data` when ingesting this checkout’s policy files.
+- The illustrative shipping-policy draft is not approved and is deliberately excluded from the live policy ingestion directory until review.
 - `GET /` is liveness only and does not prove dependencies are healthy.
 - No ESLint configuration, screenshots, or browser automation are included.
 

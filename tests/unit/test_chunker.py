@@ -5,7 +5,7 @@ from rag.loader import get_policy_files , read_policy_files
 
 
 def main():
-    folder = Path("data/policies")
+    folder = Path("data")
     files = get_policy_files(folder)
     docs = read_policy_files(files)
     for doc  in docs:
