@@ -113,7 +113,7 @@ Low-confidence classifications (except `main_llm`) are routed to the main reason
 
 The database route queries the `products` table using parameterized values. Sort columns are selected from a fixed allowlist, and query limits are bounded in `query_builder.py`. The reply is serialized into text lines; the frontend deliberately does not turn those lines into product cards.
 
-The repository does not provide a PostgreSQL service/schema migration in `docker-compose.yaml`. A compatible database and the expected `products` table must exist. `ingest_data.py` inserts rows from `data/ecommerce_dataset.csv`; it assumes the table has already been created and does not create its schema.
+PostgreSQL is provisioned separately from `docker-compose.yaml`. Create the non-destructive catalog schema with `python -m scripts.init_db` before using `ingest_data.py`; the initializer uses `CREATE TABLE/INDEX IF NOT EXISTS`, preserves existing rows, and checks that an existing `products` table has all columns required by queries. It does not attempt to auto-migrate an incompatible existing table. `ingest_data.py` loads rows from `data/ecommerce_dataset.csv`.
 
 ## 10. Redis session management
 
@@ -247,7 +247,7 @@ npm run dev
 5. Start the Vite frontend in a second terminal using the commands in [Frontend installation](#13-frontend-installation).
 6. Open the Vite URL shown in the terminal (normally `http://localhost:5173`). API calls use the development proxy; the backend’s Swagger UI is at `http://127.0.0.1:8000/docs`.
 
-The backend imports configuration and database modules at startup, so missing required API-key or PostgreSQL variables can prevent it from starting. The README does not claim a fully self-contained local database setup because schema provisioning is not included.
+The backend requires `OPENAI_API_KEY` at startup. PostgreSQL credentials are validated when a catalog query opens a connection, so missing database settings fail that request with an actionable server log rather than preventing unrelated routes from starting. The schema initializer does not remove or overwrite catalog data.
 
 ## 19. Testing
 
@@ -270,7 +270,7 @@ From the repository root with backend dependencies installed:
 python -m pytest
 ```
 
-Existing unit tests focus on RAG chunking, embeddings, ingestion, retrieval, and vector storage. Chat-route integration requires actual environment configuration and services and is not covered by the existing tests.
+Unit tests cover RAG chunking, embeddings, ingestion, retrieval, and vector storage, plus catalog filter validation/SQL construction, lazy PostgreSQL connection settings, and non-destructive schema initialization. They do not connect to a live PostgreSQL instance or test the chat route end to end.
 
 ### Verification status for this checkout
 
