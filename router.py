@@ -2,29 +2,16 @@ import random
 from fastapi import HTTPException
 from config import client, GREETING_RESPONSES, LLM_MODEL
 from prompts import SHOPASSIST_SYSTEM_PROMPT
-from query_builder import run_query
+from query_builder import has_catalog_filter, normalize_filters, run_query
 from rag.policy_service import answer_policy_query
 from session_store import trim_history
-
-# TEMPORARY: no param extraction wired yet, so every database_query request
-# just returns top-ranked products with no filters applied. Real extraction
-# of filters from user_message is the next step — this only proves the DB
-# plumbing works end-to-end.
-DEFAULT_PARAMS = {
-    "category": None,
-    "price_lt": None,
-    "price_gt": None,
-    "attributes": {},
-    "sort": "best_rank",
-    "limit": 5
-}
 
 async def handle_routing(intent_data: dict, user_message: str, conversation_history: list[dict] | None = None) -> dict:
     intent = intent_data.get("intent")
     confidence = intent_data.get("confidence", "high")
 
     # if the gatekeeper has low confidence, we choose to route to the main_llm for ensuring that ambiguous queries receive accurate responses
-    if confidence == "low" and intent != "main_llm":
+    if confidence == "low" and intent not in {"main_llm", "database_query"}:
         print(f"[DEV LOG] Low confidence detected on '{intent}'. Falling back to main_llm execution.")
         intent = "main_llm"
 
@@ -50,23 +37,20 @@ async def handle_routing(intent_data: dict, user_message: str, conversation_hist
     # Route 4: Database Search
     elif intent == "database_query":
         print("[DEV LOG] Routing directly to Database Branch...")
+        raw_params = intent_data.get("filters")
         try:
-            params = intent_data.get("filters") or {}
-            has_catalog_filter = any((
-                params.get("category"),
-                params.get("search_terms"),
-                params.get("price_lt") is not None,
-                params.get("price_gt") is not None,
-                params.get("attributes"),
-            ))
-            if not has_catalog_filter:
+            params = normalize_filters(raw_params)
+            if not has_catalog_filter(params):
                 return {"response": "I can only recommend items that I can verify in the product catalog. I couldn't identify a specific catalog match for that request—could you name the item or category you want?"}
             rows = run_query(params)
             print(f"params: {params}")
 
+        except ValueError as filter_err:
+            print(f"[DEV WARNING] Invalid database filters from classifier: {filter_err}")
+            return {"response": "I couldn't interpret the product filters reliably. Could you restate the item, category, and any price range?"}
         except Exception as db_err:
-            print(f"[DEV ERROR] Database query execution failed: {str(db_err)}")
-            raise HTTPException(status_code=500, detail="Database query failed.")
+            print(f"[DEV ERROR] Database query execution failed: {type(db_err).__name__}: {db_err}")
+            raise HTTPException(status_code=503, detail="Product catalog is temporarily unavailable.")
 
         if not rows:
             return {"response": "I couldn't find any matching in-stock items in the product catalog, so I can't recommend that item as available. Want to try a different item or adjust the filters?"}
@@ -74,7 +58,7 @@ async def handle_routing(intent_data: dict, user_message: str, conversation_hist
         # Format rows into a plain, scannable reply — no LLM call needed for this branch
         lines = []
         for row in rows:
-            line = f"- {row['product_name']} ({row['category']}) — ${row['price']}"
+            line = f"- {row['product_name']} ({row['category']}) — price {row['price']}"
             if row.get("stock_quantity") is not None:
                 line += f", {row['stock_quantity']} in stock"
             if row.get("rating") is not None:

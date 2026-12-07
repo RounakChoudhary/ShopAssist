@@ -22,8 +22,11 @@ async def classify_intent(user_message: str, conversation_history: list[dict] | 
         guard_response = await client.chat.completions.create(
             model=LLM_MODEL,
             messages=messages,
-            temperature=0.2,
-            max_tokens=100,
+            # GPT-OSS spends part of its output budget on reasoning. Keep that
+            # effort low and leave enough room for the complete JSON result.
+            reasoning_effort="low",
+            temperature=0,
+            max_tokens=512,
             response_format={"type": "json_object"}
         )
 
