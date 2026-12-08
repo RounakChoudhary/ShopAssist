@@ -1,8 +1,7 @@
 import json
 
 from fastapi import HTTPException
-
-from config import client
+from config import client, LLM_MODEL
 from prompts import INTENT_CLASSIFIER_PROMPT
 from session_store import trim_history
 
@@ -27,7 +26,7 @@ async def classify_intent(user_message: str, conversation_history: list[dict] | 
         ]
 
         guard_response = await client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=LLM_MODEL,
             messages=messages,
             temperature=0.2,
             max_tokens=240,
@@ -57,4 +56,24 @@ async def classify_intent(user_message: str, conversation_history: list[dict] | 
             detail="Intent classification returned an unsupported response. Please retry.",
         )
 
-    return guard_data
+        VALID_INTENTS = {
+            "greetings",
+            "database_query",
+            "policy_query",
+            "main_llm",
+            "irrelevant"
+        }
+
+        if guard_data.get("intent") not in VALID_INTENTS:
+            guard_data["intent"] = "main_llm"
+            guard_data["confidence"] = "low"
+
+        return guard_data
+
+    except json.JSONDecodeError as json_err:
+        print(f"[DEV WARNING] Gatekeeper JSON broken: {str(json_err)} | Content: {raw_content}")
+        return {"intent": "main_llm", "confidence": "low", "reason": "JSON decode failure"}
+
+    except Exception as e:
+        print(f"[DEV ERROR] Gatekeeper system level crash: {str(e)}")
+        return {"intent": "main_llm", "confidence": "low", "reason": "Upstream service failure"}
