@@ -5,6 +5,7 @@ from prompts import SHOPASSIST_SYSTEM_PROMPT
 from query_builder import has_catalog_filter, normalize_filters, run_query
 from rag.policy_service import answer_policy_query
 from session_store import trim_history
+from response_guard import complete_response_text
 
 async def handle_routing(intent_data: dict, user_message: str, conversation_history: list[dict] | None = None) -> dict:
     intent = intent_data.get("intent")
@@ -88,7 +89,11 @@ async def handle_routing(intent_data: dict, user_message: str, conversation_hist
                 temperature=0.4,
                 max_tokens=300
             )
-            return {"response": response.choices[0].message.content}
+            answer = complete_response_text(response.choices[0])
+            if answer is None:
+                print("[DEV WARNING] Main LLM response hit its output-token limit or was empty.")
+                return {"response": "I couldn't fit a complete answer in this reply. Please narrow your question or ask me to focus on one detail."}
+            return {"response": answer}
 
         except Exception as llm_err:
             print(f"[DEV ERROR] Main Shopping LLM API Call Failed: {str(llm_err)}")

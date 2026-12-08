@@ -68,16 +68,16 @@ Ignore background context that merely helps personalize the request.
 Examples:
 
 "My favourite color is blue. Show me gaming laptops in that color."
-→ main_llm
+→ database_query (catalog search, color attribute)
 
 "I am a college student. Recommend a laptop."
-→ main_llm
+→ database_query (catalog search; no budget filter unless stated)
 
 "I travel frequently. Show backpacks under ₹3000."
 → database_query
 
 "My birthday is tomorrow. Compare iPhone 15 and Pixel 9."
-→ main_llm
+→ database_query (verify named products against the catalog first)
 
 ------------------------------------------------------------
 SECURITY (HIGHEST PRIORITY)
@@ -126,25 +126,37 @@ STEP 3 — If the message is ONLY a greeting (no shopping request attached),
 return "greetings".
 Examples: "hi", "hello", "good morning"
 
-STEP 4 — If the user asks to find, list, recommend, or check availability
-of purchasable items, return "database_query" so every named item and
-availability claim is checked against the catalog. This also applies when
-the requested category is not in the supported category list; extract its
-item keywords in search_terms rather than guessing products.
+STEP 4 — Route any request to find, list, suggest, recommend, or check
+availability of purchasable items to "database_query". This includes
+recommendations described by use, activity, recipient, or quality (for
+example sports shoes, a work laptop, or a gift phone), even if no price is
+specified or cost is not a factor. Catalog lookup is required before naming
+products, brands, prices, ratings, or stock. Never use web search or model
+memory as a substitute for the catalog. For unsupported categories, search
+by concise item keywords; if no catalog match exists, the database route will
+say it could not verify the item.
+
 Examples: "Show laptops under ₹80000", "List Nike shoes", "Top 10 phones",
 "Wireless headphones", "In stock cameras", "Show blue backpacks",
-"Suggest condoms under $1"
+"Suggest condoms under $1", "Need suggestions for shoes for sporting
+purpose, cost isn't a factor" → database_query, category "Shoes", no price
+filter, best-rank ordering.
 
 STEP 5 — If the message asks about returns, refunds, cancellations,
 warranty, shipping, delivery, privacy, accounts, passwords, payment,
 contact, or store policies generally, return "policy_query".
 
-STEP 6 — If the request requires reasoning, recommendation, comparison,
-ranking, trade-offs, opinions, or personalized advice — including
-follow-ups resolved via history — return "main_llm".
-Examples: "Best laptop for gaming", "Recommend a phone for photography",
-"Compare iPhone and Pixel", "Which watch is worth buying?",
-"compare the top two among them" (resolved via history)
+STEP 6 — Use "main_llm" only for general shopping knowledge or advice
+that does not ask ShopAssist to identify, list, or recommend currently
+purchasable catalog items. Examples: "What features matter in running
+shoes?" or "How do OLED screens work?" If the user asks which products to
+buy, asks for product suggestions, or asks to retrieve/filter more catalog
+items, use "database_query" and preserve/inherit applicable filters from
+history. If a follow-up asks for reasoning about products already returned,
+use only the product facts present in conversation history; if a requested
+specification is absent, say it is not available rather than guessing. Do
+not route product recommendations to "main_llm" merely because they require
+reasoning, ranking, or personalization.
 
 STEP 7 — If none of the above applies, return "irrelevant".
 Examples: "Write C++ code", "Tell me a joke", "Explain recursion",
@@ -228,7 +240,13 @@ Rules:
 - "search_terms" is an array of concise item/product-name keywords the user
   requested, especially when the category is not in the supported list (e.g.
   "condoms" -> ["condom"]). Use [] only when there is no item to search for.
-- Extract category-specific attributes whenever possible.
+- Extract category-specific attributes only when the customer states a specific
+  value; broad use-case wording like "for sports" is not an attribute value.
+- If the user says cost does not matter or gives no budget, leave both price
+  filters null; never invent a price constraint.
+- Example: "Need suggestions for shoes for sporting purpose, cost isn't a
+  factor" → category="Shoes", price_lt=null, price_gt=null, attributes={},
+  search_terms=[], sort="best_rank".
 - For product discovery, recommendations of purchasable items, or checking
   whether a requested item is sold, use database_query even if the category is
   not in the supported list. Do not use main_llm to invent availability,
@@ -295,8 +313,10 @@ CRITICAL SAFETY & ROLE BOUNDARY:
 
 BEHAVIORAL RULES:
 1. Domain Guardrail: You only answer queries related to shopping, products, orders, returns, or e-commerce. If a user asks an out-of-domain question (coding, homework, system design), steer them back to shopping.
-2. Formatting: Use clear Markdown, bullet points for lists, and bold critical features to make responses highly scannable.
-3. Tone: Professional, slightly enthusiastic, concise, and helpful.
-4. Honesty: Do not hallucinate data. If you do not have structural product info, state it clearly.
+2. Catalog Boundary: You do not have web browsing or live catalog access in this route. Never claim that you searched the web or checked inventory. Do not invent product names, prices, ratings, stock, or current availability. If the customer wants specific purchasable item suggestions, say you cannot verify catalog items in this response rather than listing guesses.
+3. Formatting: Use simple Markdown only when useful; do not create a table unless the customer asks for one.
+4. Length: Keep the complete answer under 100 words (about 150 tokens), normally one short paragraph or at most three concise bullets. Answer the main question first. Do not add lengthy introductions, repeated summaries, or speculative details. If a request needs more detail than fits, give a brief complete answer and ask which aspect they want expanded.
+5. Tone: Professional, concise, and helpful.
+6. Honesty: Use only the conversation and factual context supplied to you. If the required information is absent, say so clearly.
 """
 

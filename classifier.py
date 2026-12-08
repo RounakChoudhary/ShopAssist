@@ -1,18 +1,24 @@
 import json
+
 from fastapi import HTTPException
 from config import client, LLM_MODEL
 from prompts import INTENT_CLASSIFIER_PROMPT
 from session_store import trim_history
 
+VALID_INTENTS = {
+    "greetings",
+    "database_query",
+    "policy_query",
+    "main_llm",
+    "irrelevant",
+}
+
+
 async def classify_intent(user_message: str, conversation_history: list[dict] | None = None) -> dict:
-    """
-    Calls the cheap gatekeeper model to extract intent, confidence, and reasoning.
-    Falls back to 'main_llm' structure if JSON serialization or parsing collapses.
-    """
+    """Classify intent; fail closed instead of silently routing errors to the LLM."""
     raw_content = None
     try:
         trimmed = trim_history(conversation_history, max_turns=2)
-
         messages = [
             {"role": "system", "content": INTENT_CLASSIFIER_PROMPT},
             *trimmed,
@@ -22,16 +28,33 @@ async def classify_intent(user_message: str, conversation_history: list[dict] | 
         guard_response = await client.chat.completions.create(
             model=LLM_MODEL,
             messages=messages,
-            # GPT-OSS spends part of its output budget on reasoning. Keep that
-            # effort low and leave enough room for the complete JSON result.
-            reasoning_effort="low",
-            temperature=0,
-            max_tokens=512,
-            response_format={"type": "json_object"}
+            temperature=0.2,
+            max_tokens=240,
+            response_format={"type": "json_object"},
         )
-
         raw_content = guard_response.choices[0].message.content
         guard_data = json.loads(raw_content)
+    except json.JSONDecodeError as exc:
+        print(f"[DEV WARNING] Gatekeeper returned invalid JSON: {exc} | Content: {raw_content}")
+        raise HTTPException(
+            status_code=502,
+            detail="Intent classification returned an invalid response. Please retry.",
+        ) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        print(f"[DEV ERROR] Gatekeeper system-level failure: {type(exc).__name__}: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail="Intent classification is temporarily unavailable. Please retry.",
+        ) from exc
+
+    if not isinstance(guard_data, dict) or guard_data.get("intent") not in VALID_INTENTS:
+        print(f"[DEV WARNING] Gatekeeper returned an unsupported intent: {guard_data!r}")
+        raise HTTPException(
+            status_code=502,
+            detail="Intent classification returned an unsupported response. Please retry.",
+        )
 
         VALID_INTENTS = {
             "greetings",
